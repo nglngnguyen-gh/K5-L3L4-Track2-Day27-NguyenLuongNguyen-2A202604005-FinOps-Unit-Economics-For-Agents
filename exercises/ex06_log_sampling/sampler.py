@@ -60,20 +60,30 @@ def generate_traces(n: int = 5_000, seed: int = 7) -> list[dict]:
 
 def must_keep_trace(trace: dict) -> bool:
     """True nếu trace có log ERROR/WARN, hoặc latency_s > SLOW_SECONDS, hoặc cost_usd > EXPENSIVE_USD."""
-    # TODO 1
-    raise NotImplementedError("TODO 1: must_keep_trace")
+    has_problem = any(log["level"] in ("ERROR", "WARN") for log in trace["logs"])
+    is_slow = trace["latency_s"] > SLOW_SECONDS
+    is_expensive = trace["cost_usd"] > EXPENSIVE_USD
+    return has_problem or is_slow or is_expensive
 
 
 def keep_log(trace: dict, log: dict) -> bool:
     """Trace phải giữ -> giữ mọi log. Ngược lại giữ log khi bucket(trace_id) < KEEP_RATE[level]."""
-    # TODO 2
-    raise NotImplementedError("TODO 2: keep_log")
+    if must_keep_trace(trace):
+        return True
+    # cùng một bucket cho mọi log của trace -> giữ/bỏ nhất quán theo trace
+    return bucket(trace["trace_id"]) < KEEP_RATE.get(log["level"], 1.0)
 
 
 def apply_policy(traces: list[dict]) -> list[tuple[str, str]]:
     """Trả về danh sách (trace_id, level) của mọi log được giữ, theo thứ tự xuất hiện."""
-    # TODO 3
-    raise NotImplementedError("TODO 3: apply_policy")
+    kept = []
+    for trace in traces:
+        keep_all = must_keep_trace(trace)  # tính một lần cho cả trace
+        b = bucket(trace["trace_id"])
+        for log in trace["logs"]:
+            if keep_all or b < KEEP_RATE.get(log["level"], 1.0):
+                kept.append((trace["trace_id"], log["level"]))
+    return kept
 
 
 def log_cost(n_events: int, avg_event_kb: float, ingest_per_gb: float = 0.10, index_per_million: float = 1.70) -> float:
@@ -82,15 +92,23 @@ def log_cost(n_events: int, avg_event_kb: float, ingest_per_gb: float = 0.10, in
     Quy ước 1 GB = 1,000,000 KB. Giá mặc định là giá niêm yết Datadog dùng trong slide
     (ingest $0.10/GB, index $1.70 / 1M events, retention 15 ngày).
     """
-    # TODO 4
-    raise NotImplementedError("TODO 4: log_cost")
+    gb = n_events * avg_event_kb / 1_000_000
+    return gb * ingest_per_gb + n_events / 1_000_000 * index_per_million
 
 
 def summarize(traces: list[dict]) -> dict:
     """Trả về dict: total_logs, kept_logs, reduction (total/kept, kept=0 -> inf),
     error_logs_total, error_logs_kept."""
-    # TODO 5
-    raise NotImplementedError("TODO 5: summarize")
+    kept = apply_policy(traces)
+    total_logs = sum(len(t["logs"]) for t in traces)
+    kept_logs = len(kept)
+    return {
+        "total_logs": total_logs,
+        "kept_logs": kept_logs,
+        "reduction": total_logs / kept_logs if kept_logs else float("inf"),
+        "error_logs_total": sum(log["level"] == "ERROR" for t in traces for log in t["logs"]),
+        "error_logs_kept": sum(level == "ERROR" for _, level in kept),
+    }
 
 
 if __name__ == "__main__":
